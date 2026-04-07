@@ -1,0 +1,23 @@
+# Virtual Environment
+venv/
+ENV/
+env/
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# IDE Settings
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Project specific
+test/*.jpg
+hand_digit_model.keras
+
+# Logs
+*.log
