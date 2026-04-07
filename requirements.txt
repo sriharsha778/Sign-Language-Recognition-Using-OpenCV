@@ -1,0 +1,9 @@
+tensorflow
+opencv-python
+fastapi
+uvicorn
+numpy
+python-multipart
+
+mediapipe
+pandas

@@ -1,40 +1,81 @@
+# main.py
 import tensorflow as tf
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
-from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras import layers, models, callbacks
+import pandas as pd
+import numpy as np
+from config import MODEL_PATH
+from sklearn.model_selection import train_test_split
 
-train_dir = 'Dataset'
+# We have 21 landmarks * 2 (x,y) = 42 features
+NUM_FEATURES = 42
+NUM_CLASSES = 10
 
-datagen = ImageDataGenerator(rescale=1./255, validation_split=0.2)
+def build_model():
+    """
+    Builds a simple Deep Neural Network for landmark classification.
+    It's blazing fast, requires far fewer parameters than CNNs, 
+    and handles coordinate data perfectly.
+    """
+    model = models.Sequential([
+        layers.Input(shape=(NUM_FEATURES,)),
+        layers.Dense(64, activation='relu'),
+        layers.Dropout(0.2),
+        layers.Dense(32, activation='relu'),
+        layers.Dropout(0.2),
+        layers.Dense(NUM_CLASSES, activation='softmax')
+    ])
+    return model
 
-train_data = datagen.flow_from_directory(
-    train_dir,
-    target_size=(100, 100),
-    batch_size=32,
-    class_mode='categorical',
-    subset='training'
-)
+def train():
+    csv_file = "landmarks.csv"
+    print(f"🚀 Loading feature data from {csv_file}...")
+    try:
+        df = pd.read_csv(csv_file)
+    except FileNotFoundError:
+        print(f"❌ Could not find {csv_file}. Please run extract_landmarks.py first.")
+        return
+        
+    # Split features and labels
+    X = df.drop('label', axis=1).values
+    y_raw = df['label'].values
+    
+    # Convert labels to categorical
+    # E.g., '0' -> 0, '1' -> 1
+    y_int = np.array([int(val) for val in y_raw])
+    y = tf.keras.utils.to_categorical(y_int, num_classes=NUM_CLASSES)
+    
+    # Split into train/validation
+    X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.2, random_state=42)
+    
+    print(f"Training on {len(X_train)} samples, validating on {len(X_val)} samples.")
 
-val_data = datagen.flow_from_directory(
-    train_dir,
-    target_size=(100, 100),
-    batch_size=32,
-    class_mode='categorical',
-    subset='validation'
-)
+    # Build and compile model
+    model = build_model()
+    model.compile(
+        optimizer='adam',
+        loss='categorical_crossentropy',
+        metrics=['accuracy']
+    )
 
-model = Sequential([
-    Conv2D(32, (3,3), activation='relu', input_shape=(100, 100, 3)),
-    MaxPooling2D(),
-    Conv2D(64, (3,3), activation='relu'),
-    MaxPooling2D(),
-    Flatten(),
-    Dense(128, activation='relu'),
-    Dropout(0.5),
-    Dense(10, activation='softmax')  # 10 classes for digits 0-9
-])
+    # Callbacks
+    my_callbacks = [
+        callbacks.EarlyStopping(monitor='val_loss', patience=15, restore_best_weights=True),
+        callbacks.ModelCheckpoint(filepath=MODEL_PATH, monitor='val_accuracy', save_best_only=True)
+    ]
 
-model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
-model.fit(train_data, validation_data=val_data, epochs=15)
+    # Train
+    print("🚀 Starting training on landmark data...")
+    model.fit(
+        X_train, y_train,
+        validation_data=(X_val, y_val),
+        epochs=100, # More epochs because early stopping will catch it, dense models train fast
+        batch_size=32,
+        callbacks=my_callbacks
+    )
 
-model.save('hand_digit_model.keras')
+    # Save final model
+    print(f"✅ Training complete. Model saved to {MODEL_PATH}")
+
+if __name__ == "__main__":
+    train()
+

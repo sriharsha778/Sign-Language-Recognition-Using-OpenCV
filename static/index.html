@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Sign Language Recognition</title>
+    <style>
+        :root {
+            --primary: #4ade80;
+            --bg-dark: #0f172a;
+            --glass-bg: rgba(30, 41, 59, 0.7);
+            --glass-border: rgba(255, 255, 255, 0.1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: var(--bg-dark);
+            color: white;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(74, 222, 128, 0.15), transparent 25%),
+                radial-gradient(circle at 85% 30%, rgba(56, 189, 248, 0.15), transparent 25%);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 24px;
+        }
+
+        header {
+            text-align: center;
+        }
+
+        h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            background: linear-gradient(to right, #4ade80, #38bdf8);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 8px;
+        }
+
+        p {
+            color: #94a3b8;
+            font-size: 1.1rem;
+        }
+
+        .camera-container {
+            position: relative;
+            width: 100%;
+            border-radius: 24px;
+            overflow: hidden;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            aspect-ratio: 4/3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #videoElement {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* Mirror effect */
+            display: none;
+        }
+        
+        .loading-text {
+            position: absolute;
+            font-size: 1.2rem;
+            color: #94a3b8;
+            animation: pulse 1.5s infinite;
+        }
+
+        .hud-overlay {
+            position: absolute;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 16px;
+            z-index: 10;
+        }
+
+        .hud-card {
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--glass-border);
+            padding: 12px 24px;
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        .hud-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #94a3b8;
+            margin-bottom: 4px;
+        }
+
+        .hud-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: white;
+        }
+
+        #prediction-value {
+            color: var(--primary);
+            font-size: 2rem;
+        }
+
+        .controls {
+            display: flex;
+            gap: 16px;
+        }
+
+        button {
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            backdrop-filter: blur(8px);
+        }
+
+        button:hover {
+            background: rgba(255, 255, 255, 0.15);
+            transform: translateY(-2px);
+        }
+
+        button.primary {
+            background: var(--primary);
+            color: #0f172a;
+            border: none;
+        }
+
+        button.primary:hover {
+            background: #22c55e;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #ef4444;
+            display: inline-block;
+            margin-right: 8px;
+            box-shadow: 0 0 10px #ef4444;
+        }
+
+        .status-dot.connected {
+            background-color: var(--primary);
+            box-shadow: 0 0 10px var(--primary);
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.5; }
+            50% { opacity: 1; }
+            100% { opacity: 0.5; }
+        }
+
+        /* Responsive Adjustments */
+        @media (max-width: 600px) {
+            .hud-overlay {
+                flex-direction: column;
+                bottom: 16px;
+                gap: 8px;
+            }
+            h1 { font-size: 2rem; }
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Sign Language AI</h1>
+            <p><span id="connection-status" class="status-dot"></span><span id="status-text">Disconnected</span></p>
+            <div id="connect-help" style="margin-top: 10px; font-size: 0.85rem; color: #64748b;">
+                Scan to open on phone: <br>
+                <div id="qrcode" style="display: flex; justify-content: center; margin: 10px 0;"></div>
+                <code id="current-url">https://0.0.0.0:8000</code>
+            </div>
+        </header>
+
+        <div class="camera-container">
+            <span class="loading-text" id="loading-msg">Allow camera access to begin...</span>
+            <video id="videoElement" autoplay playsinline></video>
+            
+            <div class="hud-overlay" id="hud" style="display: none;">
+                <div class="hud-card">
+                    <span class="hud-label">Prediction</span>
+                    <span class="hud-value" id="prediction-value">--</span>
+                </div>
+                <div class="hud-card">
+                    <span class="hud-label">Confidence</span>
+                    <span class="hud-value" id="confidence-value">0%</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="startBtn" class="primary">Start Camera</button>
+            <button id="flipBtn" style="display: none;">Flip Camera</button>
+            <button id="stopBtn" style="display: none;">Stop</button>
+        </div>
+    </div>
+
+    <!-- Hidden canvas for capturing frames -->
+    <canvas id="canvas" style="display:none;"></canvas>
+
+    <script>
+        const video = document.getElementById('videoElement');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const flipBtn = document.getElementById('flipBtn');
+        const loadingMsg = document.getElementById('loading-msg');
+        const hud = document.getElementById('hud');
+        
+        const predValue = document.getElementById('prediction-value');
+        const confValue = document.getElementById('confidence-value');
+        const statusDot = document.getElementById('connection-status');
+        const statusText = document.getElementById('status-text');
+
+        let ws = null;
+        let stream = null;
+        let streamingInterval = null;
+        let isConnected = false;
+        let currentFacingMode = "user";
+
+        // Set current URL and generate QR
+        const currentUrl = window.location.href;
+        document.getElementById('current-url').innerText = currentUrl;
+        
+        // Only show QR if we aren't on localhost
+        if (!currentUrl.includes('localhost') && !currentUrl.includes('127.0.0.1')) {
+            new QRCode(document.getElementById("qrcode"), {
+                text: currentUrl,
+                width: 128,
+                height: 128,
+                colorDark : "#4ade80",
+                colorLight : "#0f172a",
+                correctLevel : QRCode.CorrectLevel.H
+            });
+        }
+
+        // WebSocket Connection
+        function connectWebSocket() {
+            // Use current host address (allows connection from other local IP devices)
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${protocol}//${window.location.host}/ws/detect`;
+            
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                isConnected = true;
+                statusDot.classList.add('connected');
+                statusText.innerText = 'Connected Live';
+                console.log("WebSocket connected.");
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.status === "success") {
+                    predValue.innerText = data.digit;
+                    confValue.innerText = `${(data.confidence * 100).toFixed(1)}%`;
+                    predValue.style.color = data.confidence > 0.7 ? '#4ade80' : '#f59e0b';
+                } else {
+                    predValue.innerText = "--";
+                    confValue.innerText = "0%";
+                    predValue.style.color = '#94a3b8';
+                }
+            };
+
+            ws.onclose = () => {
+                isConnected = false;
+                statusDot.classList.remove('connected');
+                statusText.innerText = 'Disconnected';
+                console.log("WebSocket disconnected.");
+                
+                // Show help if connection fails
+                if (!isConnected) {
+                    predValue.innerText = "Error";
+                    confValue.innerText = "Check Connection";
+                    predValue.style.color = "#ef4444";
+                }
+
+                // Try reconnect in 3s if video is playing
+                if (stream) {
+                    setTimeout(connectWebSocket, 3000);
+                }
+            };
+        }
+
+        // Camera Logic
+        async function startCamera() {
+            try {
+                // Request camera (prefer mobile front camera if available)
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: currentFacingMode, width: { ideal: 640 }, height: { ideal: 480 } }, 
+                    audio: false 
+                });
+                
+                video.srcObject = stream;
+                video.style.display = 'block';
+                loadingMsg.style.display = 'none';
+                hud.style.display = 'flex';
+                
+                startBtn.style.display = 'none';
+                stopBtn.style.display = 'block';
+                flipBtn.style.display = 'block';
+                
+                // Connect WS
+                connectWebSocket();
+                
+                // Set canvas size to match video once video metadata loads
+                video.onloadedmetadata = () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    // Start blast 10 frames per second
+                    streamingInterval = setInterval(sendFrame, 100);
+                };
+
+            } catch (err) {
+                console.error("Error accessing camera:", err);
+                loadingMsg.innerText = "❌ Camera access denied or unavailable.";
+                loadingMsg.style.color = "#ef4444";
+                loadingMsg.style.animation = "none";
+            }
+        }
+
+        async function flipCamera() {
+            currentFacingMode = currentFacingMode === "user" ? "environment" : "user";
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            await startCamera();
+        }
+
+        function stopCamera() {
+            if (streamingInterval) clearInterval(streamingInterval);
+            if (ws) ws.close();
+            
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+            }
+            
+            video.style.display = 'none';
+            hud.style.display = 'none';
+            loadingMsg.style.display = 'block';
+            loadingMsg.innerText = "Camera stopped.";
+            loadingMsg.style.animation = "none";
+            
+            startBtn.style.display = 'block';
+            stopBtn.style.display = 'none';
+            flipBtn.style.display = 'none';
+        }
+
+        function sendFrame() {
+            if (!isConnected || ws.readyState !== WebSocket.OPEN) return;
+            
+            // Draw video frame to canvas
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            // Convert to JPEG base64 (quality 0.7 for speed)
+            const base64Data = canvas.toDataURL('image/jpeg', 0.7);
+            
+            // Send to WebSocket
+            ws.send(JSON.stringify({ image: base64Data }));
+        }
+
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopCamera);
+        flipBtn.addEventListener('click', flipCamera);
+    </script>
+</body>
+</html>
