@@ -10,9 +10,9 @@ base_options = python.BaseOptions(model_asset_path='hand_landmarker.task')
 options = vision.HandLandmarkerOptions(
     base_options=base_options, 
     num_hands=1,
-    min_hand_detection_confidence=0.5,
-    min_hand_presence_confidence=0.5,
-    min_tracking_confidence=0.5
+    min_hand_detection_confidence=0.3,
+    min_hand_presence_confidence=0.3,
+    min_tracking_confidence=0.3
 )
 detector = vision.HandLandmarker.create_from_options(options)
 
@@ -49,9 +49,22 @@ def extract_features_from_image(frame_rgb):
     Processes an RGB image and returns the normalized feature array if a hand is found.
     Returns None if no hand is detected.
     """
+    # Save debug image
+    cv2.imwrite("static/debug.jpg", cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR))
+    
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
     detection_result = detector.detect(mp_image)
     
+    # --- Recovery: Try Rotations if no hand was found ---
+    # Many mobile cameras send rotated frames
+    if not detection_result.hand_landmarks:
+        for angle in [cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_180]:
+            rotated_frame = cv2.rotate(frame_rgb, angle)
+            mp_image_rot = mp.Image(image_format=mp.ImageFormat.SRGB, data=rotated_frame)
+            detection_result = detector.detect(mp_image_rot)
+            if detection_result.hand_landmarks:
+                break
+
     if detection_result.hand_landmarks:
         hand_landmarks = detection_result.hand_landmarks[0]
         features = get_normalized_landmarks(hand_landmarks)

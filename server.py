@@ -70,6 +70,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def log_requests(request, call_next):
+    logger.info(f"Incoming request: {request.method} {request.url.path}")
+    print(f"DEBUG: {request.method} {request.url.path}")
+    response = await call_next(request)
+    return response
+
 @app.get("/health", status_code=status.HTTP_200_OK)
 async def health_check():
     """Simple health check endpoint."""
@@ -181,10 +188,19 @@ async def websocket_detect(websocket: WebSocket):
 app.mount("/", StaticFiles(directory="static", html=True), name="static")
 
 if __name__ == "__main__":
+    import os
     local_ip = get_local_ip()
+    
+    # Use HTTP if run with --http flag (useful for public tunnels like localtunnel)
+    use_http = "--http" in os.sys.argv
+    
     print("\n" + "="*50)
-    print(f"Server is starting!")
-    print(f"Local Access: https://localhost:{PORT}")
-    print(f"Remote Access: https://{local_ip}:{PORT}")
+    print(f"Sign Language Server!")
+    print(f"Local: {'http' if use_http else 'https'}://localhost:{PORT}")
+    print(f"Remote: {'http' if use_http else 'https'}://{local_ip}:{PORT}")
     print("="*50 + "\n")
-    uvicorn.run("server:app", host=HOST, port=PORT, reload=True, ssl_keyfile="key.pem", ssl_certfile="cert.pem")
+    
+    if use_http:
+        uvicorn.run("server:app", host=HOST, port=PORT, reload=True)
+    else:
+        uvicorn.run("server:app", host=HOST, port=PORT, reload=True, ssl_keyfile="key.pem", ssl_certfile="cert.pem")

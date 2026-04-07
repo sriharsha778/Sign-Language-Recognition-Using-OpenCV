@@ -113,6 +113,20 @@
             box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
         }
 
+        #debug-log {
+            font-family: monospace;
+            font-size: 0.7rem;
+            color: #94a3b8;
+            max-width: 100%;
+            height: 60px;
+            overflow-y: auto;
+            background: rgba(0,0,0,0.3);
+            margin-top: 10px;
+            padding: 5px;
+            border-radius: 8px;
+            display: none;
+        }
+
         .hud-label {
             font-size: 0.75rem;
             text-transform: uppercase;
@@ -232,6 +246,7 @@
             <button id="flipBtn" style="display: none;">Flip Camera</button>
             <button id="stopBtn" style="display: none;">Stop</button>
         </div>
+        <div id="debug-log">Log info goes here...</div>
     </div>
 
     <!-- Hidden canvas for capturing frames -->
@@ -252,12 +267,21 @@
         const confValue = document.getElementById('confidence-value');
         const statusDot = document.getElementById('connection-status');
         const statusText = document.getElementById('status-text');
+        const debugLog = document.getElementById('debug-log');
+
+        function addLog(msg) {
+            console.log(msg);
+            debugLog.style.display = 'block';
+            debugLog.innerText = msg + "\n" + debugLog.innerText;
+        }
 
         let ws = null;
         let stream = null;
         let streamingInterval = null;
         let isConnected = false;
         let currentFacingMode = "user";
+        let useHTTPFallback = false;
+        let isProcessing = false; // Prevents overlapping HTTP requests
 
         // Set current URL and generate QR
         const currentUrl = window.location.href;
@@ -285,8 +309,10 @@
 
             ws.onopen = () => {
                 isConnected = true;
+                useHTTPFallback = false;
                 statusDot.classList.add('connected');
-                statusText.innerText = 'Connected Live';
+                statusText.innerText = 'Connected (Live)';
+                addLog("Live Mode active.");
                 console.log("WebSocket connected.");
             };
 
@@ -306,19 +332,15 @@
             ws.onclose = () => {
                 isConnected = false;
                 statusDot.classList.remove('connected');
-                statusText.innerText = 'Disconnected';
-                console.log("WebSocket disconnected.");
                 
-                // Show help if connection fails
-                if (!isConnected) {
-                    predValue.innerText = "Error";
-                    confValue.innerText = "Check Connection";
-                    predValue.style.color = "#ef4444";
-                }
-
-                // Try reconnect in 3s if video is playing
                 if (stream) {
-                    setTimeout(connectWebSocket, 3000);
+                    addLog("WS failed. Trying Normal Mode...");
+                    console.log("WebSocket failed. Switching to Normal Mode...");
+                    statusText.innerText = 'Normal Mode';
+                    statusDot.style.backgroundColor = '#38bdf8'; // Blue for fallback
+                    useHTTPFallback = true;
+                } else {
+                    statusText.innerText = 'Disconnected';
                 }
             };
         }
@@ -342,6 +364,7 @@
                 flipBtn.style.display = 'block';
                 
                 // Connect WS
+                addLog("Starting connection...");
                 connectWebSocket();
                 
                 // Set canvas size to match video once video metadata loads
@@ -394,11 +417,61 @@
             // Draw video frame to canvas
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             
-            // Convert to JPEG base64 (quality 0.7 for speed)
-            const base64Data = canvas.toDataURL('image/jpeg', 0.7);
+            // Convert to JPEG base64 (quality 0.9 for higher clarity)
+            const base64Data = canvas.toDataURL('image/jpeg', 0.9);
             
-            // Send to WebSocket
-            ws.send(JSON.stringify({ image: base64Data }));
+            if (useHTTPFallback) {
+                sendFrameViaHTTP(base64Data);
+            } else {
+                ws.send(JSON.stringify({ image: base64Data }));
+            }
+        }
+
+        function dataURLtoBlob(dataurl) {
+            let arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1],
+            bstr = atob(arr[1]), n = bstr.length, u8arr = new Uint8Array(n);
+            while(n--) u8arr[n] = bstr.charCodeAt(n);
+            return new Blob([u8arr], {type:mime});
+        }
+
+        async function sendFrameViaHTTP(base64Data) {
+            if (isProcessing) return;
+            isProcessing = true;
+
+            try {
+                // Convert base64 manually to Blob (safer for mobile)
+                const blob = dataURLtoBlob(base64Data);
+                
+                const formData = new FormData();
+                formData.append('file', blob, 'frame.jpg');
+
+                const response = await fetch('/detect_digit', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    addLog("Upload Error: " + response.status);
+                    return;
+                }
+
+                const data = await response.json();
+                if (data.status === "success" || data.digit !== "None") {
+                    predValue.innerText = data.digit;
+                    confValue.innerText = `${(data.confidence * 100).toFixed(1)}%`;
+                    predValue.style.color = data.confidence > 0.7 ? '#4ade80' : '#f59e0b';
+                    if (data.status === "success") addLog("Detection: " + data.digit);
+                } else {
+                    predValue.innerText = "--";
+                    confValue.innerText = "0%";
+                    predValue.style.color = '#94a3b8';
+                }
+            } catch (err) {
+                addLog("HTTP Error: " + err.message);
+                console.error("HTTP Fallback Error:", err);
+            } finally {
+                isProcessing = false;
+            }
         }
 
         startBtn.addEventListener('click', startCamera);
